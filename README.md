@@ -1,5 +1,7 @@
 # RedBookSkills
 
+> 本项目基于 [white0dew/XiaohongshuSkills](https://github.com/white0dew/XiaohongshuSkills) 改造（原项目 [Angiin/Post-to-xhs](https://github.com/Angiin/Post-to-xhs)），新增了自动生图排版功能（通义万相 AI 主图 + LoremFlickr 搜图 + 本地仪表盘截图）。
+
 
 
 自动发布内容到小红书（Xiaohongshu/RED）的命令行工具，也支持仅启动测试浏览器（不发布）。
