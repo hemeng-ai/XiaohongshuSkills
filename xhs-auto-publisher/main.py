@@ -6,6 +6,7 @@
 """
 import json
 import os
+import random
 import sys
 import time
 import subprocess
@@ -344,9 +345,15 @@ def main(config: dict | None = None):
     print(f"[登录] [OK] 主站已登录")
 
     # 4. 搜索同行笔记
-    keyword = config["search_keyword"]
+    keyword_cfg = config["search_keyword"]
     count = config["search_count"]
-    print(f"\n[搜索] 搜索关键词: {keyword}")
+    # 如果是数组，随机取1个关键词（每次运行不同搜索方向）
+    if isinstance(keyword_cfg, list):
+        keyword = random.choice(keyword_cfg)
+        print(f"\n[搜索] 关键词池 {len(keyword_cfg)} 个，随机选: {keyword}")
+    else:
+        keyword = keyword_cfg
+        print(f"\n[搜索] 搜索关键词: {keyword}")
     search_result = publisher.search_feeds(keyword=keyword)
     feeds = search_result.get("feeds", [])[:count]
 
@@ -389,6 +396,19 @@ def main(config: dict | None = None):
 
         print(f"  [{idx}] {title[:50]}...")
         feeds_text_parts.append(f"---笔记{idx}---\n标题：{title}\n{content_text}")
+
+        # 限速：模拟人工浏览节奏，避免触发风控
+        is_last = idx >= len(feeds[:count])
+        if not is_last:
+            gap_s = random.uniform(5, 10)
+            print(f"  [限速] 等待 {gap_s:.1f}s（笔记间隔）...")
+            time.sleep(gap_s)
+
+            # 每5条额外长暂停
+            if idx % 5 == 0:
+                pause_s = random.uniform(15, 30)
+                print(f"  [限速] 连续 {idx} 条，额外暂停 {pause_s:.1f}s ...")
+                time.sleep(pause_s)
 
     feeds_text = "\n\n".join(feeds_text_parts)
 
