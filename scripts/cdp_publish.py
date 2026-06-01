@@ -127,192 +127,157 @@ class XiaohongshuPublisher(CDPClient, AuthMixin, FormFillerMixin, LongArticleMix
             return None
 
     def _activate_schedule_toggle(self, post_time: str) -> bool:
-        """激活新UI的定时发布开关并设置发布时间。
+        """激活定时发布开关并设置时间。
 
-        新UI中定时发布是一个开关（toggle），需要先打开开关，
-        再在弹出的时间选择器中设置时间，最后确认。
+        精确DOM选择器：
+        - 开关: .custom-switch-card（在 .post-time-switch-container 内）
+        - 时间: .date-picker-container .d-datepicker--color-text-title
+        - 按钮: .xhs-publish-btn [submit-text="定时发布"]
 
-        Returns:
-            True 表示成功设置了定时发布时间
+        流程: 滚动到底 → 点击开关 → 等时间选择器出现 → 填时间
         """
         import json as _json
+        import re
 
         print(f"[cdp_publish] 设置定时发布时间: {post_time}")
 
-        result = self._evaluate(f"""
+        time_match = re.match(r"(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})", post_time)
+        date_part = time_match.group(1) if time_match else post_time
+        time_part = time_match.group(2) if time_match else ""
+
+        # 第1步：滚动到底部
+        self._evaluate("window.scrollTo(0, document.body.scrollHeight);")
+        time.sleep(1)
+
+        # 第2步：点击 .post-time-switch-container 内的 checkbox 激活开关
+        clicked = self._evaluate(f"""
             (function() {{
-                var postTime = {_json.dumps(post_time)};
-                var found = null;
+                // 直接找 .post-time-switch-container 下的 checkbox
+                var container = document.querySelector('.post-time-switch-container');
+                if (!container) return 'NO_CONTAINER';
 
-                // --- 策略1: 查找包含"定时发布"文字的label/div，点击它激活开关 ---
-                var allEls = document.querySelectorAll('*');
-                var scheduleLabel = null;
-                for (var i = 0; i < allEls.length; i++) {{
-                    var el = allEls[i];
-                    // 寻找叶子节点（没有子元素的文本节点），文字为"定时发布"
-                    if (el.children.length === 0 && el.textContent.trim() === '定时发布') {{
-                        scheduleLabel = el;
-                        break;
-                    }}
+                var cb = container.querySelector('input[type="checkbox"]');
+                if (cb) {{
+                    var wasChecked = cb.checked;
+                    cb.click();
+                    // 验证是否成功切换
+                    var nowChecked = cb.checked;
+                    if (nowChecked !== wasChecked) return 'CHECKBOX_TOGGLED:' + (nowChecked ? 'ON' : 'OFF');
+                    // checkbox 没变，尝试点 custom-switch-wrapper
+                    var wrapper = container.querySelector('.custom-switch-wrapper');
+                    if (wrapper) {{ wrapper.click(); return 'WRAPPER_CLICKED'; }}
+                    return 'CHECKBOX_NO_CHANGE';
                 }}
 
-                if (scheduleLabel) {{
-                    // 找到包含这个文字的容器，里面应该有开关
-                    var container = scheduleLabel.closest('[class*="time"], [class*="schedule"], [class*="switch"], label, div');
-                    if (!container) container = scheduleLabel.parentElement;
-
-                    // 在容器内找开关/toggle
-                    var toggle = container.querySelector('input[type="checkbox"], [role="switch"], [class*="switch"], [class*="toggle"]');
-                    if (!toggle) {{
-                        // 如果找不到明确的开关，直接点击"定时发布"文字所在区域
-                        toggle = scheduleLabel;
-                    }}
-
-                    // 检查开关是否已经开启（check如果是checkbox看看是否checked）
-                    var isAlreadyOn = toggle.checked === true || toggle.getAttribute('aria-checked') === 'true';
-                    if (!isAlreadyOn) {{
-                        toggle.click();
-                    }}
-                    found = 'schedule-toggle-clicked';
-                }}
-
-                // --- 策略2: 如果策略1没找到，搜索所有开关/toggle附近的"定时发布" ---
-                if (!found) {{
-                    var toggles = document.querySelectorAll('[class*="switch"], [class*="toggle"], [role="switch"], input[type="checkbox"]');
-                    for (var i = 0; i < toggles.length; i++) {{
-                        var parent = toggles[i].closest('div, label, section');
-                        if (parent && parent.textContent.indexOf('定时发布') !== -1) {{
-                            if (!toggles[i].checked) {{
-                                toggles[i].click();
-                            }}
-                            found = 'toggle-near-text';
-                            break;
-                        }}
-                    }}
-                }}
-
-                // --- 策略3: 查找图标开关 ---
-                if (!found) {{
-                    var icons = document.querySelectorAll('svg, [class*="icon"]');
-                    for (var i = 0; i < icons.length; i++) {{
-                        var p = icons[i].closest('div');
-                        var pp = p ? p.parentElement : null;
-                        if (pp && pp.textContent.indexOf('定时发布') !== -1) {{
-                            p.click();
-                            found = 'icon-clicked';
-                            break;
-                        }}
-                    }}
-                }}
-
-                if (!found) {{
-                    return JSON.stringify({{ok: false, reason: '找不到定时发布开关'}});
-                }}
-
-                // --- 等待时间选择器出现，然后设置时间 ---
-                var waited = 0;
-                var maxWait = 30; // 最多等3秒
-                var timeSet = false;
-
-                while (waited < maxWait && !timeSet) {{
-                    // 尝试各种时间选择器
-                    // React DatePicker / TimePicker 常见模式
-                    var dateInputs = document.querySelectorAll('input[type="datetime-local"], input[type="date"], input[type="time"], input[placeholder*="选择"], input[placeholder*="时间"], input[placeholder*="日期"]');
-                    for (var j = 0; j < dateInputs.length; j++) {{
-                        if (dateInputs[j].offsetParent !== null) {{
-                            // 设置值
-                            var nativeSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
-                            nativeSetter.call(dateInputs[j], postTime);
-                            dateInputs[j].dispatchEvent(new InputEvent('input', {{ bubbles: true }}));
-                            dateInputs[j].dispatchEvent(new Event('change', {{ bubbles: true }}));
-                            timeSet = true;
-                            found = found + '|time-set:' + (dateInputs[j].type || dateInputs[j].tagName);
-                            break;
-                        }}
-                    }}
-
-                    // Ant Design / Element UI time picker
-                    if (!timeSet) {{
-                        var pickerInputs = document.querySelectorAll('.ant-picker input, .el-date-editor input, [class*="picker"] input, [class*="Picker"] input, [class*="datepicker"] input, [class*="timepicker"] input');
-                        for (var k = 0; k < pickerInputs.length; k++) {{
-                            if (pickerInputs[k].offsetParent !== null) {{
-                                var ns = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
-                                ns.call(pickerInputs[k], postTime);
-                                pickerInputs[k].dispatchEvent(new InputEvent('input', {{ bubbles: true }}));
-                                pickerInputs[k].dispatchEvent(new Event('change', {{ bubbles: true }}));
-                                timeSet = true;
-                                found = found + '|picker-input-set';
-                                break;
-                            }}
-                        }}
-                    }}
-
-                    // 下拉选择器（小时/分钟单独选）
-                    if (!timeSet) {{
-                        var selects = document.querySelectorAll('select, [class*="select"], [class*="dropdown"]');
-                        var timeParts = postTime.match(/(\\d{{4}})-(\\d{{2}})-(\\d{{2}})\\s+(\\d{{2}}):(\\d{{2}})/);
-                        if (timeParts && selects.length >= 2) {{
-                            // 尝试设置小时和分钟下拉
-                            for (var s = 0; s < selects.length; s++) {{
-                                var sel = selects[s];
-                                if (sel.tagName === 'SELECT' && sel.offsetParent !== null) {{
-                                    var opt = sel.querySelector('option[value="' + timeParts[4] + '"]');
-                                    if (opt) {{
-                                        sel.value = timeParts[4];
-                                        sel.dispatchEvent(new Event('change', {{ bubbles: true }}));
-                                        timeSet = true;
-                                    }}
-                                }}
-                            }}
-                            if (timeSet) found = found + '|select-set';
-                        }}
-                    }}
-
-                    if (!timeSet) {{
-                        // 还没找到，等200ms再试
-                        var startWait = Date.now();
-                        while (Date.now() - startWait < 200) {{ /* busy wait */ }}
-                        waited += 2;
-                    }}
-                }}
-
-                if (!timeSet) {{
-                    return JSON.stringify({{ok: true, reason: '开关已激活但未找到时间选择器，可能需要手动设置时间', schedule_activated: true}});
-                }}
-
-                // --- 点击确认按钮 ---
-                // 等一小段时间让React更新
-                var startWait2 = Date.now();
-                while (Date.now() - startWait2 < 500) {{ /* busy wait */ }}
-                waited += 5;
-
-                var confirmBtns = document.querySelectorAll('button, [role="button"], div[class*="confirm"], div[class*="ok"]');
-                var confirmed = false;
-                for (var c = 0; c < confirmBtns.length; c++) {{
-                    var txt = (confirmBtns[c].textContent || '').trim();
-                    if ((txt === '确定' || txt === '确认' || txt === 'OK' || txt === '好') && confirmBtns[c].offsetParent !== null) {{
-                        confirmBtns[c].click();
-                        confirmed = true;
-                        found = found + '|confirmed:' + txt;
-                        break;
-                    }}
-                }}
-
-                return JSON.stringify({{ok: true, found: found, timeSet: timeSet, confirmed: confirmed}});
+                // 兜底：点 .custom-switch-card
+                var card = container.querySelector('.custom-switch-card');
+                if (card) {{ card.click(); return 'CARD_CLICKED'; }}
+                return 'NO_TOGGLE';
             }})();
         """)
+        print(f"[cdp_publish] 定时开关: {clicked}")
 
-        try:
-            info = json.loads(result) if isinstance(result, str) else result
-        except (json.JSONDecodeError, TypeError):
-            info = {"ok": False, "reason": str(result)[:100]}
-
-        if info.get("ok"):
-            print(f"[cdp_publish] 定时发布设置完成: {info.get('found', '')}")
-            return True
-        else:
-            print(f"[cdp_publish] 定时发布设置失败: {info.get('reason', '未知错误')}")
+        if clicked == 'NOT_FOUND':
+            print("[cdp_publish] [WARN] 未找到 .custom-switch-card，请检查页面DOM")
             return False
+
+        # 第3步：等待时间输入框出现（最多4秒，轮询检测）
+        time.sleep(1)
+        waited = 0
+        while waited < 6:
+            input_count = self._evaluate("""
+                (function() {
+                    var inputs = document.querySelectorAll(
+                        '.date-picker-container input:not([type="hidden"]), ' +
+                        '.post-time-wrapper input.d-text.--color-text-title'
+                    );
+                    var visible = [];
+                    for (var i = 0; i < inputs.length; i++) {
+                        if (inputs[i].offsetParent !== null &&
+                            inputs[i].placeholder.indexOf('标题') === -1) {
+                            visible.push(inputs[i]);
+                        }
+                    }
+                    return visible.length;
+                })();
+            """)
+            if input_count and input_count >= 2:
+                break
+            time.sleep(0.5)
+            waited += 1
+
+        # 第4步：填入时间
+        time_result = self._evaluate(f"""
+            (function() {{
+                var postTime = {_json.dumps(post_time)};
+                var datePart = {_json.dumps(date_part)};
+                var timePart = {_json.dumps(time_part)};
+                var inputs = [];
+                var ns = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+
+                // 策略1: .date-picker-container 下的输入框
+                var dp = document.querySelector('.date-picker-container');
+                if (dp) {{
+                    var dpInputs = dp.querySelectorAll('input:not([type="hidden"])');
+                    for (var i = 0; i < dpInputs.length; i++) {{
+                        if (dpInputs[i].offsetParent !== null) inputs.push(dpInputs[i]);
+                    }}
+                }}
+
+                // 策略2: .post-time-wrapper 下的输入框（排除标题）
+                if (inputs.length === 0) {{
+                    var pw = document.querySelector('.post-time-wrapper');
+                    if (pw) {{
+                        var pwInputs = pw.querySelectorAll('input.d-text.--color-text-title');
+                        for (var i = 0; i < pwInputs.length; i++) {{
+                            if (pwInputs[i].placeholder.indexOf('标题') === -1) {{
+                                inputs.push(pwInputs[i]);
+                            }}
+                        }}
+                    }}
+                }}
+
+                // 策略3: 全局搜索（排除标题）
+                if (inputs.length === 0) {{
+                    var all = document.querySelectorAll('input.d-text.--color-text-title');
+                    for (var i = 0; i < all.length; i++) {{
+                        if (all[i].placeholder.indexOf('标题') === -1) inputs.push(all[i]);
+                    }}
+                }}
+
+                if (inputs.length === 0) return 'NO_INPUT';
+
+                if (inputs.length >= 2) {{
+                    // 2个输入框：第1个日期，第2个时间
+                    inputs[0].focus();
+                    ns.call(inputs[0], datePart);
+                    inputs[0].dispatchEvent(new InputEvent('input', {{ bubbles: true, inputType: 'insertFromPaste' }}));
+                    inputs[0].dispatchEvent(new Event('change', {{ bubbles: true }}));
+
+                    inputs[1].focus();
+                    ns.call(inputs[1], timePart);
+                    inputs[1].dispatchEvent(new InputEvent('input', {{ bubbles: true, inputType: 'insertFromPaste' }}));
+                    inputs[1].dispatchEvent(new Event('change', {{ bubbles: true }}));
+
+                    return 'OK:2';
+                }} else {{
+                    // 1个输入框：填完整时间
+                    inputs[0].focus();
+                    ns.call(inputs[0], postTime);
+                    inputs[0].dispatchEvent(new InputEvent('input', {{ bubbles: true, inputType: 'insertFromPaste' }}));
+                    inputs[0].dispatchEvent(new Event('change', {{ bubbles: true }}));
+                    return 'OK:1';
+                }}
+            }})();
+        """)
+        print(f"[cdp_publish] 时间填入: {time_result}")
+
+        if time_result == 'NO_INPUT':
+            print("[cdp_publish] [WARN] 未找到时间输入框")
+            return True  # 开关已打开，时间没填上但不阻塞
+
+        time.sleep(1)
+        return True
 
     def _click_publish(self, post_time: str = ""):
         """点击发布按钮。
@@ -364,53 +329,49 @@ class XiaohongshuPublisher(CDPClient, AuthMixin, FormFillerMixin, LongArticleMix
                 print(f"[cdp_publish] Retry {attempt}...")
                 time.sleep(2)
 
-            # Strategy 1: New UI - div.publish-video with "发布笔记" text
+            # 按优先级找发布按钮:
+            # 1. .xhs-publish-btn [submit-text="定时发布"]（定时模式）
+            # 2. .xhs-publish-btn [submit-text="发布"]（普通模式）
+            # 3. .publish-video（新UI兜底）
+            # 4. 通用 button 文字匹配
             clicked = self._evaluate("""
                 (function() {
-                    // New UI: div.publish-video
-                    var pubBtn = document.querySelector('.publish-video');
-                    if (pubBtn) {
-                        pubBtn.click();
-                        return 'publish-video';
+                    // 策略1: .xhs-publish-btn 按 submit-text 属性匹配
+                    var xhsBtn = document.querySelector('.xhs-publish-btn');
+                    if (xhsBtn) {
+                        var timedBtn = xhsBtn.querySelector('[submit-text="定时发布"]');
+                        if (timedBtn) { timedBtn.click(); return 'xhs-publish-btn:定时发布'; }
+                        var normalBtn = xhsBtn.querySelector('[submit-text="发布"]');
+                        if (normalBtn) { normalBtn.click(); return 'xhs-publish-btn:发布'; }
+                        // 兜底：点 xhs-publish-btn 内任意可见按钮
+                        var innerBtn = xhsBtn.querySelector('button, [role="button"]');
+                        if (innerBtn && innerBtn.offsetParent !== null) {
+                            innerBtn.click();
+                            return 'xhs-publish-btn:inner';
+                        }
                     }
 
-                    // Fallback: any div with "发布笔记" text
+                    // 策略2: .publish-video（旧版新UI）
+                    var pubBtn = document.querySelector('.publish-video');
+                    if (pubBtn) { pubBtn.click(); return 'publish-video'; }
+
+                    // 策略3: div[class*="publish"] 含"发布"文字
                     var divs = document.querySelectorAll('div[class*="publish"]');
                     for (var i = 0; i < divs.length; i++) {
-                        if (divs[i].textContent.trim() === '发布笔记') {
+                        var t2 = divs[i].textContent.trim();
+                        if (t2 === '发布笔记' || t2 === '定时发布' || t2 === '发布') {
                             divs[i].click();
-                            return 'div[class*=publish]';
+                            return 'div[class*=publish]:' + t2;
                         }
                     }
 
-                    // Old UI: .ce-btn.bg-red buttons
-                    var redBtns = document.querySelectorAll('.ce-btn.bg-red');
-                    for (var i = 0; i < redBtns.length; i++) {
-                        if (redBtns[i].textContent.trim().indexOf('发布') !== -1) {
-                            redBtns[i].click();
-                            return 'ce-btn.bg-red';
-                        }
-                    }
-
-                    // Old UI: publish-page-publish-btn container
-                    var container = document.querySelector('.publish-page-publish-btn');
-                    if (container) {
-                        var btns = container.querySelectorAll('button');
-                        for (var i = 0; i < btns.length; i++) {
-                            if (btns[i].textContent.trim().indexOf('发布') !== -1) {
-                                btns[i].click();
-                                return 'publish-page-publish-btn';
-                            }
-                        }
-                    }
-
-                    // Generic: any button with "发布" text
+                    // 策略4: 通用按钮文字匹配
                     var allBtns = document.querySelectorAll('button');
                     for (var i = 0; i < allBtns.length; i++) {
                         var t = allBtns[i].textContent.trim();
-                        if (t === '发布' || t === '发布笔记') {
+                        if (t === '发布' || t === '发布笔记' || t === '定时发布') {
                             allBtns[i].click();
-                            return 'button:发布';
+                            return 'button:' + t;
                         }
                     }
 
