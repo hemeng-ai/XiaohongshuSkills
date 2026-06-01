@@ -52,3 +52,22 @@ images/publish_temp/*
 # OS
 .DS_Store
 Thumbs.db
+
+# 诊断脚本（开发调试用）
+diag*.py
+diag*.png
+fix_*.py
+patch_*.py
+apply_fixes.py
+check_lines.py
+do_patch.py
+fixer.py
+gen_diag.py
+minimal_fix.py
+patches.py
+run_test.py
+run_test2.py
+fix_quotes.py
+fix_publish.py
+screenshot_*.png
+test_upload.png

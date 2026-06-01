@@ -282,9 +282,15 @@ class XiaohongshuPublisher(CDPClient, AuthMixin, FormFillerMixin, LongArticleMix
     def _click_publish(self, post_time: str = ""):
         """点击发布按钮。
 
+        定时发布流程（新版UI）：
+        1. 打开定时发布开关
+        2. 填写时间
+        3. 等待按钮文字从"发布"变成"定时发布"
+        4. 确认文字是"定时发布"后再点击
+
         Args:
             post_time: 定时发布时间（yyyy-MM-dd HH:mm格式）。
-                       如果非空，先激活定时发布开关并设置时间，再点发布。
+                       如果非空，走定时发布流程；否则走即时发布流程。
         """
         print("[cdp_publish] Clicking publish button...")
 
@@ -294,7 +300,45 @@ class XiaohongshuPublisher(CDPClient, AuthMixin, FormFillerMixin, LongArticleMix
             self._activate_schedule_toggle(post_time)
             time.sleep(1)
 
-        # Force React form state update: click title, type space+backspace
+            # 关键：轮询等待按钮文字变成"定时发布"（最多10秒）
+            print("[cdp_publish] 等待按钮文字切换为'定时发布'...")
+            target_text = "定时发布"
+            max_wait = 10  # 最多等10秒
+            poll_interval = 0.5
+            waited = 0.0
+            button_ready = False
+
+            while waited < max_wait:
+                btn_text = self._evaluate("""
+                    (function() {
+                        var btn = document.querySelector('.ce-btn.bg-red');
+                        if (btn) return btn.innerText.trim();
+                        return '';
+                    })();
+                """)
+                if btn_text == target_text:
+                    button_ready = True
+                    print(f"[cdp_publish] ✓ 按钮文字已切换为'{btn_text}'（等待{waited:.1f}秒）")
+                    break
+                time.sleep(poll_interval)
+                waited += poll_interval
+
+            if not button_ready:
+                # 超时：打印当前按钮状态方便排查
+                current_text = self._evaluate("""
+                    (function() {
+                        var btn = document.querySelector('.ce-btn.bg-red');
+                        if (btn) return btn.innerText.trim();
+                        return 'BUTTON_NOT_FOUND';
+                    })();
+                """)
+                raise CDPError(
+                    f"定时发布按钮未在{max_wait}秒内就绪。"
+                    f"当前按钮文字: '{current_text}'，期望: '{target_text}'。"
+                    f"请检查定时开关是否正常打开、时间是否已填写。"
+                )
+
+        # Force React form state update
         print("[cdp_publish] Triggering form validation...")
         self._evaluate("""
             (function() {
@@ -323,69 +367,64 @@ class XiaohongshuPublisher(CDPClient, AuthMixin, FormFillerMixin, LongArticleMix
         """)
         time.sleep(2)
 
-        # New page structure: publish button is div.publish-video
+        # 点击发布按钮
+        # 定时模式：按钮文字应为"定时发布"（已在上方验证）
+        # 即时模式：按钮文字应为"发布"
+        expected_text = "定时发布" if post_time else "发布"
+        print(f"[cdp_publish] 查找并点击按钮，期望文字: '{expected_text}'")
+
         for attempt in range(5):
             if attempt > 0:
                 print(f"[cdp_publish] Retry {attempt}...")
                 time.sleep(2)
 
-            # 按优先级找发布按钮:
-            # 1. .xhs-publish-btn [submit-text="定时发布"]（定时模式）
-            # 2. .xhs-publish-btn [submit-text="发布"]（普通模式）
-            # 3. .publish-video（新UI兜底）
-            # 4. 通用 button 文字匹配
-            clicked = self._evaluate("""
-                (function() {
-                    // 策略1: .xhs-publish-btn 按 submit-text 属性匹配
+            clicked = self._evaluate(f"""
+                (function() {{
+                    var expected = {json.dumps(expected_text)};
+
+                    // 策略1: .ce-btn.bg-red 按文字匹配（新版主选择器）
+                    var ceBtn = document.querySelector('.ce-btn.bg-red');
+                    if (ceBtn && ceBtn.innerText.trim() === expected) {{
+                        ceBtn.click();
+                        return 'ce-btn:' + expected;
+                    }}
+
+                    // 策略2: .xhs-publish-btn 按 submit-text 属性匹配
                     var xhsBtn = document.querySelector('.xhs-publish-btn');
-                    if (xhsBtn) {
-                        var timedBtn = xhsBtn.querySelector('[submit-text="定时发布"]');
-                        if (timedBtn) { timedBtn.click(); return 'xhs-publish-btn:定时发布'; }
-                        var normalBtn = xhsBtn.querySelector('[submit-text="发布"]');
-                        if (normalBtn) { normalBtn.click(); return 'xhs-publish-btn:发布'; }
-                        // 兜底：点 xhs-publish-btn 内任意可见按钮
-                        var innerBtn = xhsBtn.querySelector('button, [role="button"]');
-                        if (innerBtn && innerBtn.offsetParent !== null) {
-                            innerBtn.click();
-                            return 'xhs-publish-btn:inner';
-                        }
-                    }
+                    if (xhsBtn) {{
+                        var timedBtn = xhsBtn.querySelector('[submit-text="' + expected + '"]');
+                        if (timedBtn) {{ timedBtn.click(); return 'xhs-publish-btn:' + expected; }}
+                    }}
 
-                    // 策略2: .publish-video（旧版新UI）
-                    var pubBtn = document.querySelector('.publish-video');
-                    if (pubBtn) { pubBtn.click(); return 'publish-video'; }
-
-                    // 策略3: div[class*="publish"] 含"发布"文字
+                    // 策略3: div[class*="publish"] 含目标文字
                     var divs = document.querySelectorAll('div[class*="publish"]');
-                    for (var i = 0; i < divs.length; i++) {
-                        var t2 = divs[i].textContent.trim();
-                        if (t2 === '发布笔记' || t2 === '定时发布' || t2 === '发布') {
+                    for (var i = 0; i < divs.length; i++) {{
+                        if (divs[i].textContent.trim() === expected) {{
                             divs[i].click();
-                            return 'div[class*=publish]:' + t2;
-                        }
-                    }
+                            return 'div[class*=publish]:' + expected;
+                        }}
+                    }}
 
-                    // 策略4: 通用按钮文字匹配
+                    // 策略4: 通用 button 文字匹配
                     var allBtns = document.querySelectorAll('button');
-                    for (var i = 0; i < allBtns.length; i++) {
-                        var t = allBtns[i].textContent.trim();
-                        if (t === '发布' || t === '发布笔记' || t === '定时发布') {
+                    for (var i = 0; i < allBtns.length; i++) {{
+                        if (allBtns[i].textContent.trim() === expected) {{
                             allBtns[i].click();
-                            return 'button:' + t;
-                        }
-                    }
+                            return 'button:' + expected;
+                        }}
+                    }}
 
                     return false;
-                })();
+                }})();
             """)
 
             if clicked:
-                print(f"[cdp_publish] Publish button clicked (matched: {clicked}).")
+                print(f"[cdp_publish] ✓ 发布按钮已点击 (matched: {clicked})")
                 return
 
         raise CDPError(
-            "Could not find publish button. "
-            "Please click it manually in the browser."
+            f"Could not find publish button with text '{expected_text}'. "
+            f"Please click it manually in the browser."
         )
 
     # ------------------------------------------------------------------

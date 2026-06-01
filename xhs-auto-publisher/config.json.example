@@ -1,0 +1,13 @@
+{
+  "deepseek_api_key": "你的DeepSeek-API-Key填这里",
+  "dashscope_api_key": "你的通义万相-API-Key填这里",
+  "search_keyword": "定制开发 管理系统",
+  "search_count": 5,
+  "rewrite_prompt": "你是一个小红书运营专家。请根据以下 {count} 篇同行笔记的内容，帮我重新写一篇小红书推广文案。\n\n要求：\n1. 保留原文的结构和吸引力，但用词和句式完全换掉，避免雷同\n2. 语气亲切自然，像真人博主的分享，不要像广告\n3. 必须融入以下卖点信息：\n   - 5天快速交付\n   - 运动数据管理系统\n   - 低至199元起\n4. 开头用吸引眼球的钩子句，结尾加3-5个相关话题标签\n5. 标题和正文分开输出，格式为：\n   【标题】xxx\n   【正文】xxx\n\n以下是 {count} 篇同行笔记：\n{feeds_content}",
+  "publish_frequency_hours": 24,
+  "scheduled_times": ["08:00", "22:00"],
+  "account_name": "default",
+  "headless": false,
+  "host": "127.0.0.1",
+  "port": 9222
+}
