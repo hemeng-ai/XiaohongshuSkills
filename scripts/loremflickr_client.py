@@ -12,16 +12,16 @@ LOREMFLICKR_SIZE = "800/800"
 
 # 默认搜图关键词
 DEFAULT_KEYWORDS = [
-    "sports rehabilitation",
-    "fitness training",
-    "injury recovery",
+    "technology workspace",
+    "web development",
+    "programming code",
 ]
 
 # 兜底关键词（当默认关键词不够时使用）
 FALLBACK_KEYWORDS = [
-    "fitness gym",
-    "health wellness",
-    "technology modern",
+    "digital dashboard",
+    "modern office",
+    "software design",
 ]
 
 

@@ -39,3 +39,41 @@
 ## 安全与配置建议
 - 禁止提交真实 Cookie、账号令牌或个人 Chrome Profile 路径。
 - 本地账号配置请基于 `config/accounts.json.example` 复制为未跟踪的 `config/accounts.json` 后再使用。
+
+## 开发工作流强制规则
+
+### TDD 强制
+- 任何新增或修改的 Python 模块，**必须先写测试文件** `tests/test_<模块名>.py`
+- 测试通过后，再提交最终代码
+- **禁止**「先写实现、跑一下看看报不报错」的做法
+- 测试框架：`pytest`（自带 unittest.mock 做隔离）
+
+### 外部依赖必须 Mock
+- 涉及网络请求（API 调用、图片下载）的代码，测试里必须用 `unittest.mock` 隔离
+- 不允许测试依赖真实网络
+
+### 文件行数限制
+- 单个 Python 文件不超过 **300 行**
+- 超过需拆分为独立模块，对外接口保持兼容
+
+### 分层拆分原则
+- API 调用、图片处理、编排逻辑各自独立模块
+- 当前 `image_generator.py` 已拆分为：
+  - `wanxiang_client.py` — 万相 API 封装
+  - `loremflickr_client.py` — LoremFlickr 搜图/下载
+  - `dashboard_renderer.py` — Pillow 仪表盘绘图
+  - `image_generator.py` — 编排层（只负责调用上面三个）
+
+### Commit 规范
+- 每完成一个子模块就 `git commit`
+- 格式：`feat(模块名): 做了什么`
+- 示例：`feat(wanxiang_client): 万相 Wan2.6-T2I API 封装`
+
+### 测试目录结构
+```
+tests/
+├── test_wanxiang_client.py
+├── test_loremflickr_client.py
+├── test_dashboard_renderer.py
+└── test_image_generator.py
+```

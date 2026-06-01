@@ -1,7 +1,7 @@
 """
 图片自动生成模块 - 多图组合策略（编排层）
   第1张：通义万相 Wan2.6-T2I AI 主图
-  第2-3张：LoremFlickr 免费搜图
+  第2-3张：Unsplash API 高质量搜图（主），LoremFlickr 免费搜图（兜底）
   第4-5张：images/library/ 随机系统截图
   共 4-5 张组合发布
 """
@@ -9,6 +9,7 @@ import os
 import random
 
 from wanxiang_client import WanxiangClient
+from unsplash_client import UnsplashClient
 from loremflickr_client import LoremFlickrClient
 from dashboard_renderer import DashboardRenderer
 
@@ -25,6 +26,7 @@ class ImageGenerator:
     def __init__(
         self,
         dashscope_api_key: str = "",
+        unsplash_access_key: str = "",
         output_dir: str = "",
         library_dir: str = "",
     ):
@@ -52,6 +54,9 @@ class ImageGenerator:
         self.wanxiang = WanxiangClient(
             api_key=dashscope_api_key, output_dir=self.output_dir
         )
+        self.unsplash = UnsplashClient(
+            access_key=unsplash_access_key, output_dir=self.output_dir
+        )
         self.loremflickr = LoremFlickrClient(output_dir=self.output_dir)
         self.dashboard = DashboardRenderer(output_dir=self.library_dir)
 
@@ -59,7 +64,7 @@ class ImageGenerator:
     # 主入口：生成 4-5 张图
     # ------------------------------------------------------------------
 
-    def generate_images(self, title: str, content: str = "") -> list[str]:
+    def generate_images(self, title: str, content: str = "", image_keywords: list[str] | None = None) -> list[str]:
         """
         主入口：生成 4-5 张组合配图
         返回本地图片路径列表
@@ -77,9 +82,20 @@ class ImageGenerator:
         except Exception as e:
             print(f"[图片] AI主图失败: {e}")
 
-        # ---- 第2-3张：网络搜图 ----
-        print("[图片] --- 第2-3张：网络搜图 ---")
-        search_images = self.loremflickr.search_images(count=2)
+        # ---- 第2-3张：网络搜图（Unsplash优先，LoremFlickr兜底）----
+        use_unsplash = self.unsplash.is_available()
+        source_name = "Unsplash" if use_unsplash else "LoremFlickr"
+        print(f"[图片] --- 第2-3张：网络搜图（{source_name}）---")
+
+        if use_unsplash:
+            search_images = self.unsplash.search_images(count=2, keywords=image_keywords)
+            # 如果 Unsplash 返回不足，用 LoremFlickr 补
+            if len(search_images) < 2:
+                short = 2 - len(search_images)
+                print(f"[图片] Unsplash 只返回 {len(search_images)} 张，LoremFlickr补 {short} 张")
+                search_images.extend(self.loremflickr.search_images(count=short, keywords=image_keywords))
+        else:
+            search_images = self.loremflickr.search_images(count=2, keywords=image_keywords)
         images.extend(search_images)
         print(f"[图片] [OK] 搜图: {len(search_images)} 张")
 
@@ -93,12 +109,19 @@ class ImageGenerator:
         if len(images) < 4:
             shortage = 4 - len(images)
             print(f"[图片] 当前只有 {len(images)} 张，补搜 {shortage} 张...")
-            extra = self.loremflickr.search_images(count=shortage)
+            if use_unsplash:
+                extra = self.unsplash.search_images(count=shortage)
+                if len(extra) < shortage:
+                    extra.extend(self.loremflickr.search_images(
+                        count=shortage - len(extra)))
+            else:
+                extra = self.loremflickr.search_images(count=shortage)
             images.extend(extra)
 
             if len(images) < 4:
+                remaining = 4 - len(images)
                 extra2 = self.loremflickr.search_images(
-                    count=4 - len(images),
+                    count=remaining,
                     extra_keywords=["technology dashboard", "digital workspace", "modern office"],
                 )
                 images.extend(extra2)

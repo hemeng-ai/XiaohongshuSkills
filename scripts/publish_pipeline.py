@@ -602,7 +602,7 @@ def main():
     if should_publish:
         print("[pipeline] Step 5: Clicking publish button...")
         try:
-            note_link = publisher._click_publish(post_time != None)
+            note_link = publisher._click_publish(post_time or "")
             print("PUBLISH_STATUS: PUBLISHED")
             if note_link:
                 print(f"[pipeline] Note published at: {note_link}")

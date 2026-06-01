@@ -4,6 +4,7 @@ Chrome launcher with CDP remote debugging support.
 Manages a dedicated Chrome instance for Xiaohongshu publishing:
 - Detects if Chrome is already listening on the debug port
 - Launches Chrome with a dedicated user-data-dir for login persistence
+        "--remote-allow-origins=*",
 - Waits for the debug port to become available
 - Supports headless mode for automated publishing without GUI
 - Supports switching between headless and headed mode (e.g. for login)
@@ -85,6 +86,7 @@ def get_user_data_dir(account: Optional[str] = None) -> str:
 
     Returns:
         Path to the Chrome user-data-dir for this account.
+        "--remote-allow-origins=*",
     """
     try:
         from account_manager import get_profile_dir
@@ -138,6 +140,7 @@ def launch_chrome(
         chrome_path,
         f"--remote-debugging-port={port}",
         f"--user-data-dir={user_data_dir}",
+        "--remote-allow-origins=*",
         "--no-first-run",
         "--no-default-browser-check",
         "--disable-background-timer-throttling",
