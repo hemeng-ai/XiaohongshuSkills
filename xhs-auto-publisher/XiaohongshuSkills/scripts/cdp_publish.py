@@ -1,4 +1,4 @@
-﻿"""
+"""
 CDP-based Xiaohongshu publisher.
 
 Connects to a Chrome instance via Chrome DevTools Protocol to automate
@@ -79,8 +79,9 @@ from xhs_auth import AuthMixin
 from xhs_form import FormFillerMixin
 from xhs_long_form import LongArticleMixin
 from feed_explorer import FeedExplorer, make_search_url, FEED_DETAIL_URL_TEMPLATE
+from xhs_interact import XHSInteractMixin
 
-class XiaohongshuPublisher(CDPClient, AuthMixin, FormFillerMixin, LongArticleMixin):
+class XiaohongshuPublisher(CDPClient, AuthMixin, FormFillerMixin, LongArticleMixin, XHSInteractMixin):
     """Automates publishing to Xiaohongshu via CDP."""
 
     def _get_feed_explorer(self) -> FeedExplorer:
@@ -415,10 +416,13 @@ class XiaohongshuPublisher(CDPClient, AuthMixin, FormFillerMixin, LongArticleMix
                     var expected = {json.dumps(expected_text)};
 
                     // 策略1: .ce-btn.bg-red 按文字匹配（新版主选择器）
+                    var pv = document.querySelector('.publish-video');
+                    if (pv) {{ pv.click(); return 'publish-video'; }}
+
                     var ceBtn = document.querySelector('.ce-btn.bg-red');
-                    if (ceBtn && ceBtn.innerText.trim() === expected) {{
+                    if (ceBtn && ceBtn.innerText.trim().indexOf(expected) === 0) {{
                         ceBtn.click();
-                        return 'ce-btn:' + expected;
+                        return 'ce-btn:' + ceBtn.innerText.trim();
                     }}
 
                     // 策略2: .xhs-publish-btn 按 submit-text 属性匹配
@@ -431,18 +435,20 @@ class XiaohongshuPublisher(CDPClient, AuthMixin, FormFillerMixin, LongArticleMix
                     // 策略3: div[class*="publish"] 含目标文字
                     var divs = document.querySelectorAll('div[class*="publish"]');
                     for (var i = 0; i < divs.length; i++) {{
-                        if (divs[i].textContent.trim() === expected) {{
+                        var t = divs[i].textContent.trim();
+                        if (t.indexOf(expected) === 0 && t.length < 15) {{
                             divs[i].click();
-                            return 'div[class*=publish]:' + expected;
+                            return 'div:' + t;
                         }}
                     }}
 
                     // 策略4: 通用 button 文字匹配
                     var allBtns = document.querySelectorAll('button');
                     for (var i = 0; i < allBtns.length; i++) {{
-                        if (allBtns[i].textContent.trim() === expected) {{
+                        var bt = allBtns[i].textContent.trim();
+                        if (bt.indexOf(expected) === 0 && bt.length < 15) {{
                             allBtns[i].click();
-                            return 'button:' + expected;
+                            return 'button:' + bt;
                         }}
                     }}
 
