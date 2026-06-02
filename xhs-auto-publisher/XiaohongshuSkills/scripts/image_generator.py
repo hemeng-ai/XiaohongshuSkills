@@ -2,10 +2,9 @@
 图片自动生成模块 - 多图组合策略（编排层）
   第1张：通义万相 Wan2.6-T2I AI 主图
   第2-3张：Unsplash API 高质量搜图（主），LoremFlickr 免费搜图（兜底）
-  第4-5张：images/library/ 随机系统截图（轮换机制：用完再从头开始）
+  ?4-5??images/library/ ??????
   共 4-5 张组合发布
 """
-import json
 import os
 import random
 
@@ -19,9 +18,6 @@ LIBRARY_DIR_NAME = "images/library"
 
 # 支持的图片格式
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
-
-# 轮换历史文件名
-ROTATION_FILE = "image_rotation.json"
 
 
 class ImageGenerator:
@@ -54,9 +50,6 @@ class ImageGenerator:
             )
         os.makedirs(self.library_dir, exist_ok=True)
 
-        # 轮换历史文件（记录最近已用的图片，实现用完再循环）
-        self._rotation_file = os.path.join(self.output_dir, "..", ROTATION_FILE)
-        self._used_images: list[str] = self._load_rotation()
 
         # 子模块
         self.wanxiang = WanxiangClient(
@@ -155,70 +148,24 @@ class ImageGenerator:
     # ------------------------------------------------------------------
 
     def _pick_from_library(self, count: int = 2) -> list[str]:
-        """从 images/library/ 轮换抽取图片：优先选未用过的，用完再重新开始一轮。
-
-        通过 image_rotation.json 记录已用图片，确保每轮中不重复。
-        """
+        """? images/library/ ????????"""
         all_images = self._scan_library()
 
         if not all_images:
-            print("[本地图库] 目录为空，自动生成模拟仪表盘截图...")
+            print("[????] ??...")
             self.dashboard.generate(count=6)
             all_images = self._scan_library()
 
         if not all_images:
-            print("[本地图库] 仍然无可用图片，跳过")
+            print("[????] ??????????")
             return []
 
-        # 过滤出本轮尚未使用的图片
-        unused = [img for img in all_images if os.path.basename(img) not in self._used_images]
-
-        # 如果未用图不够，重置轮换（新的一轮开始）
-        if len(unused) < count:
-            print(f"[轮换] 本轮未用图只剩 {len(unused)} 张（需 {count} 张），重置轮换")
-            self._used_images = []
-            unused = list(all_images)
-
-        # 从未用图中随机抽取
-        picked = random.sample(unused, k=min(count, len(unused)))
+        # ??????????
+        picked = random.choices(all_images, k=min(count, len(all_images)))
         for img in picked:
-            print(f"[轮换] 抽取: {os.path.basename(img)}")
-
-        # 记录已用
-        self._used_images.extend(os.path.basename(img) for img in picked)
-        self._save_rotation()
-
-        unused_remaining = len(all_images) - len(self._used_images)
-        print(f"[轮换] 本轮剩余: {unused_remaining} 张")
+            print(f"[????] ??: {os.path.basename(img)}")
 
         return picked
-
-    # ------------------------------------------------------------------
-    # 轮换历史管理
-    # ------------------------------------------------------------------
-
-    def _load_rotation(self) -> list[str]:
-        """加载轮换历史文件，返回已用图片数量列表"""
-        try:
-            if os.path.exists(self._rotation_file):
-                with open(self._rotation_file, "r", encoding="utf-8") as f:
-                    data = json.load(f)
-                used = data.get("used", [])
-                print(f"[轮换] 加载历史: 已用 {len(used)} 张")
-                return used
-        except (json.JSONDecodeError, OSError) as e:
-            print(f"[轮换] 历史文件读取失败: {e}，从头开始")
-        return []
-
-    def _save_rotation(self):
-        """保存轮换历史到文件"""
-        try:
-            os.makedirs(os.path.dirname(self._rotation_file), exist_ok=True)
-            with open(self._rotation_file, "w", encoding="utf-8") as f:
-                json.dump({"used": self._used_images}, f, ensure_ascii=False, indent=2)
-        except OSError as e:
-            print(f"[轮换] 历史文件写入失败: {e}")
-
     def _scan_library(self) -> list[str]:
         """扫描本地图库中的所有图片文件"""
         if not os.path.isdir(self.library_dir):
