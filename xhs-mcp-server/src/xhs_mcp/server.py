@@ -121,9 +121,14 @@ async def handle_call_tool(tool_name: str, arguments: dict) -> list[TextContent]
         return [TextContent(type="text", text=f"[错误] 流水线执行异常: {e}")]
 
 
-def main():
+async def main():
     """MCP Server 入口"""
-    asyncio.run(stdio_server(app))
+    async with stdio_server() as (read_stream, write_stream):
+        await app.run(
+            read_stream,
+            write_stream,
+            app.create_initialization_options(),
+        )
 
 
 if __name__ == "__main__":
