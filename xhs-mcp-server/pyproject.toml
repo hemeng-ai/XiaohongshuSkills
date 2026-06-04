@@ -1,0 +1,20 @@
+[project]
+name = "xhs-mcp-server"
+version = "1.0.0"
+description = "小红书运营 MCP Server — 搜索、洗稿、配图、发布、互动"
+requires-python = ">=3.11"
+dependencies = [
+    "mcp>=1.0.0",
+    "httpx",
+    "python-dotenv",
+]
+
+[project.scripts]
+xhs-mcp = "xhs_mcp.server:main"
+
+[build-system]
+requires = ["setuptools>=75", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+package-dir = {"" = "src"}

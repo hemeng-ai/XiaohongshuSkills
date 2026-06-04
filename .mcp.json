@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "xiaohongshu": {
+      "command": "python",
+      "args": ["-X", "utf8", "run_server.py"],
+      "cwd": "D:/ClaudeWorkSpace/xiaohongshu/xhs-mcp-server",
+      "env": {
+        "DEEPSEEK_API_KEY": "${DEEPSEEK_API_KEY}"
+      }
+    }
+  }
+}

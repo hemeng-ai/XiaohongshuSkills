@@ -487,10 +487,15 @@ if __name__ == "__main__":
                         help="启用调度循环（按 profile 的 scheduled_times 或 publish_frequency_hours 自动运行）")
     parser.add_argument("--profile", type=str, default=None,
                         help="指定内容策略Profile（profiles/目录下的JSON文件名，不含.json后缀）。不指定则从config.json读取")
+    parser.add_argument("--keyword", type=str, default=None,
+                        help="指定搜索关键词（覆盖config/profile的关键词池。不指定则随机从词池选取）")
     args = parser.parse_args()
 
     # 加载配置（传入profile）
     config = load_config(profile=args.profile)
+    # 命令行关键词覆盖
+    if args.keyword:
+        config["search_keyword"] = args.keyword
 
     if args.schedule:
         times_list = config.get("scheduled_times")
